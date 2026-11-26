@@ -3,6 +3,7 @@ name: Build and Deploy
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -49,6 +50,17 @@ jobs:
       name: production
     steps:
       - uses: actions/checkout@v4
+      - name: Verify AWS deployment variables
+        env:
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          missing=false
+          [[ -n "$ROLE_ARN" ]] || { echo 'Missing repository variable: AWS_DEPLOY_ROLE_ARN'; missing=true; }
+          [[ -n "$AWS_REGION" ]] || { echo 'Missing repository variable: AWS_REGION'; missing=true; }
+          [[ -n "$INSTANCE_ID" ]] || { echo 'Missing repository variable: EC2_INSTANCE_ID'; missing=true; }
+          [[ "$missing" == false ]] || exit 1
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
