@@ -1,6 +1,8 @@
-# DevOps Engineer Assessment — Rayhan
+# DevOps Engineer Assessment — Md Rayhan Sarker
 
-This repository implements the assessment's application, container, CI/CD, AWS, Kubernetes, observability, automation, and documentation requirements for Rayhan.
+Repository: <https://github.com/md-rayhan-sarker/devops-engineer-assessment>
+
+This repository implements the DevOps assessment's application, container, CI/CD, AWS, Kubernetes, observability, automation, and documentation requirements for Md Rayhan Sarker.
 
 ## Quick Start
 
@@ -40,13 +42,22 @@ Open Grafana at <http://localhost:3000> with the `admin` user and the password s
 
 Three dashboards are provisioned from `dashboards.yml`: Application, Host, and Containers. Prometheus and Loki are provisioned from `datasources.yml`.
 
+Mandatory components:
+
+- **Prometheus** scrapes the app, Node Exporter, and cAdvisor. Data is retained for 15 days and capped at 2 GB.
+- **Grafana** is the only monitoring service published to the host on loopback port 3000.
+- **Loki** receives structured logs and retains them for 7 days.
+- **Grafana Alloy** discovers Compose containers through `/var/run/docker.sock` and forwards app JSON logs to Loki.
+- **Node Exporter** provides host CPU, memory, disk, and network metrics.
+- **cAdvisor** provides per-container CPU and memory metrics.
+
+Labels intentionally include only low-cardinality fields (`level`, `service`, `container`). Request `path`, `method`, `status`, and `duration_ms` are parsed by Alloy and stored as structured metadata for filtering, avoiding high-cardinality indexed labels.
+
 ### Investigating an application error spike
 1. Open the Application dashboard and select a short time range around the spike.
 2. Relate the increase in `http_request_errors_total` to latency and request-rate panels.
 3. Use the dashboard's Loki panel, restricted to `job="docker" level="error"` or `path="/"`, to find structured exception records.
 4. Correlate timestamps with container restarts, host saturation, and memory-limit pressure in Host/Containers dashboards.
-
-Labels intentionally include only low-cardinality fields (`level`, `job`, `container`, `path`). Raw URLs and request IDs remain in log fields rather than labels.
 
 ## Docker
 
@@ -119,6 +130,17 @@ Exit codes: `0` healthy, `1` warning, `2` critical/invalid arguments. The script
 ## CI/CD
 
 Pull requests run Ruff, pytest/coverage, Hadolint, ShellCheck, image build, and Trivy; CRITICAL vulnerabilities fail the job. Main builds amd64/arm64, pushes immutable SHA and semantic tags to GHCR, and deploys by AWS OIDC/SSM. Required GitHub variable: `AWS_DEPLOY_ROLE_ARN`, `AWS_REGION`, `EC2_INSTANCE_ID`. `GITHUB_TOKEN` supplies GHCR package permissions; no access key is needed.
+
+### GitHub Repository Setup
+
+1. Enable Actions in repository Settings.
+2. Add repository variables:
+   - `AWS_REGION`: deployment region, for example `eu-west-1`
+   - `AWS_DEPLOY_ROLE_ARN`: ARN of the OIDC role trusted by GitHub Actions
+   - `EC2_INSTANCE_ID`: EC2 instance managed by SSM
+3. Configure an OIDC trust for `repo:md-rayhan-sarker/devops-engineer-assessment:ref:refs/heads/main`.
+4. Grant the role only `ssm:SendCommand`, `ssm:GetCommandInvocation`, and `ssm:ListCommandInvocations` for the target instance.
+5. GHCR package publishing uses `GITHUB_TOKEN`; no AWS access key is stored in GitHub.
 
 ## Architecture
 
