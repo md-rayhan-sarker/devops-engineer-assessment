@@ -25,7 +25,7 @@ data "aws_ami" "al2023" {
 
 resource "aws_security_group" "app" {
   name_prefix = "devops-task-${var.environment}-"
-  description = "Allow HTTP and deployment SSH"
+  description = "Allow application HTTP; management is performed through AWS SSM"
   vpc_id      = data.aws_vpc.default.id
 
   ingress {
@@ -34,14 +34,6 @@ resource "aws_security_group" "app" {
     to_port     = 8080
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  ingress {
-    description = "Restricted SSH"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = [var.allowed_ssh_cidr]
   }
 
   egress {
@@ -116,6 +108,7 @@ locals {
     image       = var.container_image
     environment = var.environment
     log_group   = aws_cloudwatch_log_group.app.name
+    aws_region  = var.aws_region
   })
 }
 

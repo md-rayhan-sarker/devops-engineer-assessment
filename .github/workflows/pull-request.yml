@@ -17,7 +17,12 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
-      - run: pytest --cov=app --cov-report=xml --cov-fail-under=85
+      - run: pytest --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=85
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rayhan-coverage-${{ github.sha }}
+          path: coverage.xml
       - uses: hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: Dockerfile

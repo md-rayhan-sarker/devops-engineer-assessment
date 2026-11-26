@@ -20,7 +20,7 @@ LABEL org.opencontainers.image.title="devops-task" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.source="https://github.com/OWNER/REPO" \
+      org.opencontainers.image.source="https://github.com/md-rayhan-sarker/devops-engineer-assessment" \
       org.opencontainers.image.licenses="MIT"
 
 # Fixed numeric UID/GID so Kubernetes runAsNonRoot can verify it without name lookup.

@@ -15,11 +15,5 @@ variable "instance_type" {
 
 variable "container_image" {
   type    = string
-  default = "ghcr.io/OWNER/REPO:latest"
-}
-
-variable "allowed_ssh_cidr" {
-  type        = string
-  default     = "0.0.0.0/0"
-  description = "Restrict this CIDR in production"
+  default = "ghcr.io/md-rayhan-sarker/devops-engineer-assessment:latest"
 }

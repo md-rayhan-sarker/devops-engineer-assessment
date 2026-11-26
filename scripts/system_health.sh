@@ -87,12 +87,12 @@ json_escape() {
 
 timestamp=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 
-read -r _ user nice system idle iowait irq softirq steal guest guest_nice \
+read -r _ user nice system idle iowait irq softirq steal _guest _guest_nice \
   </proc/stat
 cpu_total_one=$((user + nice + system + idle + iowait + irq + softirq + steal))
 cpu_idle_one=$((idle + iowait))
 sleep 1
-read -r _ user nice system idle iowait irq softirq steal guest guest_nice \
+read -r _ user nice system idle iowait irq softirq steal _guest _guest_nice \
   </proc/stat
 cpu_total_two=$((user + nice + system + idle + iowait + irq + softirq + steal))
 cpu_idle_two=$((idle + iowait))

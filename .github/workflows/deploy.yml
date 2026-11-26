@@ -58,12 +58,29 @@ jobs:
           INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
           NEW_IMAGE: ${{ needs.build-push.outputs.sha_tag }}
         run: |
-          command='set -e; docker pull "$1"; old=$(docker inspect --format="{{.Config.Image}}" devops-task 2>/dev/null || true); docker rm -f devops-task 2>/dev/null || true; docker run -d --name devops-task --restart unless-stopped --read-only --tmpfs /tmp --cap-drop=ALL --security-opt=no-new-privileges:true -p 8080:8080 -e ENVIRONMENT=production -e APP_VERSION="$2" "$1"; for i in $(seq 1 12); do curl -fsS http://127.0.0.1:8080/health >/dev/null && exit 0; sleep 5; done; if [ -n "$old" ]; then docker rm -f devops-task || true; docker run -d --name devops-task --restart unless-stopped --read-only --tmpfs /tmp -p 8080:8080 -e ENVIRONMENT=production "$old"; fi; exit 1'
-          aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript --parameters 'commands=["'"$command"'"]' --parameters 'comment=Deploy devops-task' >/tmp/ssm.json
-          command_id=$(jq -r .Command.CommandId /tmp/ssm.json)
-          for i in $(seq 1 36); do
-            status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --query Status --output text)
-            case "$status" in Success) exit 0;; Failed|Cancelled|TimedOut) exit 1;; esac
+          jq -n \
+            --arg instance "$INSTANCE_ID" \
+            --arg image "$NEW_IMAGE" \
+            --rawfile script scripts/deploy_ec2.sh \
+            '{InstanceIds:[ $instance ],DocumentName:"AWS-RunShellScript",Comment:"Deploy devops-task by Md Rayhan Sarker",Parameters:{commands:[("export NEW_IMAGE=" + ($image|@sh)),($script)]}}' \
+            >/tmp/ssm-request.json
+
+          aws ssm send-command --cli-input-json file:///tmp/ssm-request.json >/tmp/ssm-response.json
+          command_id=$(jq -r '.Command.CommandId' /tmp/ssm-response.json)
+
+          for attempt in $(seq 1 36); do
+            status=$(aws ssm get-command-invocation \
+              --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" \
+              --query Status \
+              --output text 2>/dev/null || echo Pending)
+
+            case "$status" in
+              Success) exit 0 ;;
+              Failed|Cancelled|TimedOut) exit 1 ;;
+            esac
             sleep 5
           done
+
+          echo "Timed out waiting for SSM deployment command" >&2
           exit 1

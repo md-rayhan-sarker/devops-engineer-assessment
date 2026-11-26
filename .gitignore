@@ -14,3 +14,6 @@ coverage.xml
 !terraform/*.tfvars.example
 health_log.txt*
 .tools/
+terraform/backend.hcl
+*.tfplan
+*.plan

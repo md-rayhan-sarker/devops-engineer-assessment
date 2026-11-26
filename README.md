@@ -25,7 +25,9 @@ curl http://localhost:8080/metrics
 Start all local services:
 
 ```bash
-GRAFANA_ADMIN_PASSWORD='change-me' docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build -d
+cp .env.example .env
+# Edit .env and replace GRAFANA_ADMIN_PASSWORD with a strong local password.
+docker compose --env-file .env -f docker-compose.yml -f docker-compose.monitoring.yml up --build -d
 ```
 
 Open Grafana at <http://localhost:3000> with the `admin` user and the password supplied through `GRAFANA_ADMIN_PASSWORD`.
@@ -56,7 +58,7 @@ Labels intentionally include only low-cardinality fields (`level`, `service`, `c
 ### Investigating an application error spike
 1. Open the Application dashboard and select a short time range around the spike.
 2. Relate the increase in `http_request_errors_total` to latency and request-rate panels.
-3. Use the dashboard's Loki panel, restricted to `job="docker" level="error"` or `path="/"`, to find structured exception records.
+3. Use the dashboard's Loki panel with `{service="app"}` and filter `level="error"` or structured metadata `path="/"` to find exception records.
 4. Correlate timestamps with container restarts, host saturation, and memory-limit pressure in Host/Containers dashboards.
 
 ## Docker
@@ -68,19 +70,26 @@ docker run --rm -p 8080:8080 devops-task:1.0.0
 
 The Dockerfile uses Alpine pinned to `python:3.12.8-alpine3.21`, builds wheels in a separate stage, drops to UID/GID 10001, and uses an exec-form entrypoint for graceful SIGTERM handling. State the local image size from `docker image inspect --format '{{.Size}}' devops-task:1.0.0` after the first build.
 
+Local verification image size: **97.6 MB** (`97624830` bytes), measured with `docker image inspect devops-task:local --format '{{.Size}}'`. Production rebuild size may vary with the pinned base tag.
+
 ## Kubernetes
 
 ```bash
 docker build -t devops-task:local .
-kind create cluster --name devops-assessment
-kind load docker-image devops-task:local --name devops-assessment
+kind create cluster --name rayhan-assessment
+kind load docker-image devops-task:local --name rayhan-assessment
 kubectl apply -f k8s/namespace.yaml
 kubectl apply -f k8s/configmap.yaml
-kubectl apply -f k8s/secret.yaml
+# Create the Secret locally as described below, rather than committing a value.
 kubectl apply -f k8s/deployment.yaml
 kubectl apply -f k8s/service.yaml
 kubectl apply -f k8s/hpa.yaml
 kubectl apply -f k8s/ingress.yaml
+
+# Metrics Server is required for CPU-based HPA.
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+kubectl -n kube-system patch deployment metrics-server --type='json' -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+
 kubectl -n devops-task rollout status deployment/devops-task
 kubectl -n devops-task port-forward service/devops-task 8081:80
 curl http://localhost:8081/health
@@ -104,17 +113,17 @@ For EKS, use an AWS Load Balancer Ingress Controller or NGINX, External Secrets 
 
 ## Terraform
 
-Create and configure the remote-state bucket, then update `terraform/backend.tf`. A clean plan/run example:
+Create and configure the remote-state bucket, copy `terraform/backend.hcl.example` to `terraform/backend.hcl`, and set a unique bucket name. `backend.hcl` is a local secret/configuration file and must not be committed.
 
 ```bash
-aws s3api create-bucket --bucket CHANGE_ME_DEVOPS_ASSESSMENT_TFSTATE --region eu-west-1 --create-bucket-configuration LocationConstraint=eu-west-1
-terraform -chdir=terraform init
-terraform -chdir=terraform plan -var='environment=staging' -var='container_image=ghcr.io/OWNER/REPO:1.0.0'
-terraform -chdir=terraform apply -var='environment=staging' -var='container_image=ghcr.io/OWNER/REPO:1.0.0'
-terraform -chdir=terraform destroy -var='environment=staging' -var='container_image=ghcr.io/OWNER/REPO:1.0.0'
+aws s3api create-bucket --bucket rayhan-devops-assessment-tfstate --region eu-west-1 --create-bucket-configuration LocationConstraint=eu-west-1
+terraform -chdir=terraform init -backend-config=backend.hcl
+terraform -chdir=terraform plan -out=rayhan.plan -var='environment=staging' -var='container_image=ghcr.io/md-rayhan-sarker/devops-engineer-assessment:1.0.0'
+terraform -chdir=terraform apply rayhan.plan
+terraform -chdir=terraform destroy -var='environment=staging' -var='container_image=ghcr.io/md-rayhan-sarker/devops-engineer-assessment:1.0.0'
 ```
 
-The EC2 role permits only CloudWatch log writes and public/ECR image pulls. The instance requires IMDSv2. Restrict `allowed_ssh_cidr` in production.
+The EC2 role permits only CloudWatch log writes and public/GHCR image pulls. EC2 management is performed through AWS SSM, so the security group exposes only port 8080 and has no SSH ingress. The instance requires IMDSv2.
 
 ## Linux Health Script
 

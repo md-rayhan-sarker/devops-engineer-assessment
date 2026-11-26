@@ -12,12 +12,19 @@ Date: 2026-11-27
   - `http_request_errors_total`
   - `http_request_duration_seconds`
 
+## Container Build
+
+- Final image built successfully as `devops-task:final`
+- Final image size: `97624830` bytes
+- Temporary runtime smoke test returned `{"status":"ok"}` from `/health`
+- Temporary container was removed after validation
+
 ## Unit Tests
 
 - Result: 8 tests passed
 - Application coverage: 98.73%
 - Ruff: all checks passed
-- Health script: ShellCheck passed
+- Health and EC2 deployment scripts: ShellCheck passed
 
 ## Docker Compose Observability
 

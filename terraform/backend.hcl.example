@@ -1,0 +1,3 @@
+bucket = "rayhan-devops-assessment-tfstate"
+key    = "devops-task/terraform.tfstate"
+region = "eu-west-1"
