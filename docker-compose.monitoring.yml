@@ -1,0 +1,135 @@
+# Overlay on docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build -d
+#
+# Networks
+#   default : only the app (published on :8080) and Grafana (published on 127.0.0.1:3000)
+#   backend : internal: true -> no host publishing, no outbound internet. All telemetry flows here.
+# Only Grafana is reachable from the host; everything else is internal-only.
+name: devops-task
+
+x-limits: &small
+  resources:
+    limits:
+      cpus: "0.50"
+      memory: 256M
+
+networks:
+  backend:
+    internal: true
+
+volumes:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  grafana-data:
+
+services:
+  app:
+    networks: [default, backend] # listing both keeps the host-published port working
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d # explicit time retention
+      - --storage.tsdb.retention.size=2GB # and a size cap so the disk can't fill up
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    networks: [backend]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    deploy: { <<: *small }
+
+  loki:
+    image: grafana/loki:3.3.2
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./observability/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    networks: [backend]
+    restart: unless-stopped
+    deploy: { <<: *small }
+
+  alloy:
+    image: grafana/alloy:v1.5.1
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    # Needs the Docker API to discover containers and stream their logs.
+    # Mounting the socket is effectively root on the host -> see README "Security considerations".
+    user: "0:0"
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    networks: [backend]
+    depends_on: [loki]
+    restart: unless-stopped
+    deploy: { <<: *small }
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    pid: host # see the host's process/CPU/memory view, not the container's
+    volumes:
+      - /:/host:ro # read-only host filesystem for disk usage metrics
+    networks: [backend]
+    restart: unless-stopped
+    deploy: { <<: *small }
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    command:
+      - --housekeeping_interval=15s
+      - --docker_only=true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    devices:
+      - /dev/kmsg # kernel messages (OOM events); read access only needed
+    networks: [backend]
+    restart: unless-stopped
+    deploy: { <<: *small }
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      # Fails fast with a clear message if .env is missing (see .env.example).
+      GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:?set GRAFANA_ADMIN_USER in .env}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/app-overview.json
+    ports:
+      - "127.0.0.1:3000:3000" # the ONLY published monitoring port, loopback only
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks: [default, backend]
+    depends_on:
+      prometheus: { condition: service_healthy }
+      loki: { condition: service_started }
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    deploy: { <<: *small }

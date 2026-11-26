@@ -1,0 +1,6 @@
+[Unit]
+Description=DevOps assessment system health check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/system_health.sh --json --disk 80 --cpu 90 --mem 85 --log /var/log/system_health/health_log.txt

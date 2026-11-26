@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euxo pipefail
+DNF_OPTS=""
+dnf update -y
+
+dnf install -y docker amazon-cloudwatch-agent
+systemctl enable --now docker
+
+cat >/tmp/run-app.sh <<'SCRIPT'
+#!/bin/bash
+set -euxo pipefail
+docker rm -f devops-task 2>/dev/null || true
+docker run -d --name devops-task --restart unless-stopped \
+  --read-only --tmpfs /tmp --cap-drop=ALL --security-opt=no-new-privileges:true \
+  --log-driver=awslogs --log-opt awslogs-group=${log_group} --log-opt awslogs-region=$(curl -s http://169.254.169.254/latest/meta-data/placement/region) --log-opt awslogs-stream=app \
+  -p 8080:8080 -e ENVIRONMENT=${environment} -e APP_VERSION=$${1:-unknown} \
+  ${image}
+SCRIPT
+chmod 0755 /tmp/run-app.sh
+/tmp/run-app.sh

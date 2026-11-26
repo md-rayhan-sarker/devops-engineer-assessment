@@ -1,0 +1,193 @@
+# DevOps Engineer Assessment — Rayhan
+
+This repository implements the assessment's application, container, CI/CD, AWS, Kubernetes, observability, automation, and documentation requirements for Rayhan.
+
+## Quick Start
+
+Prerequisites: Docker Desktop/Engine + Compose v2, Python 3.12, Terraform >=1.6, kubectl, and an optional local Kubernetes cluster.
+
+```bash
+python -m venv .venv
+. .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+pytest
+ruff check .
+
+make up
+curl http://localhost:8080/health
+curl http://localhost:8080/metrics
+```
+
+## Observability
+
+Start all local services:
+
+```bash
+GRAFANA_ADMIN_PASSWORD='change-me' docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build -d
+```
+
+Open Grafana at <http://localhost:3000> with the `admin` user and the password supplied through `GRAFANA_ADMIN_PASSWORD`.
+
+| Service | Host access | Internal endpoint |
+|---|---|---|
+| App | http://localhost:8080 | app:8080 |
+| Grafana | http://localhost:3000 | grafana:3000 |
+| Prometheus | Internal only | prometheus:9090 |
+| Loki | Internal only | loki:3100 |
+| Alloy | Internal only | alloy:12345 |
+| Node Exporter | Internal only | node-exporter:9100 |
+| cAdvisor | Internal only | cadvisor:8080 |
+
+Three dashboards are provisioned from `dashboards.yml`: Application, Host, and Containers. Prometheus and Loki are provisioned from `datasources.yml`.
+
+### Investigating an application error spike
+1. Open the Application dashboard and select a short time range around the spike.
+2. Relate the increase in `http_request_errors_total` to latency and request-rate panels.
+3. Use the dashboard's Loki panel, restricted to `job="docker" level="error"` or `path="/"`, to find structured exception records.
+4. Correlate timestamps with container restarts, host saturation, and memory-limit pressure in Host/Containers dashboards.
+
+Labels intentionally include only low-cardinality fields (`level`, `job`, `container`, `path`). Raw URLs and request IDs remain in log fields rather than labels.
+
+## Docker
+
+```bash
+docker build --build-arg VERSION=1.0.0 --build-arg GIT_SHA=$(git rev-parse HEAD) -t devops-task:1.0.0 .
+docker run --rm -p 8080:8080 devops-task:1.0.0
+```
+
+The Dockerfile uses Alpine pinned to `python:3.12.8-alpine3.21`, builds wheels in a separate stage, drops to UID/GID 10001, and uses an exec-form entrypoint for graceful SIGTERM handling. State the local image size from `docker image inspect --format '{{.Size}}' devops-task:1.0.0` after the first build.
+
+## Kubernetes
+
+```bash
+docker build -t devops-task:local .
+kind create cluster --name devops-assessment
+kind load docker-image devops-task:local --name devops-assessment
+kubectl apply -f k8s/namespace.yaml
+kubectl apply -f k8s/configmap.yaml
+kubectl apply -f k8s/secret.yaml
+kubectl apply -f k8s/deployment.yaml
+kubectl apply -f k8s/service.yaml
+kubectl apply -f k8s/hpa.yaml
+kubectl apply -f k8s/ingress.yaml
+kubectl -n devops-task rollout status deployment/devops-task
+kubectl -n devops-task port-forward service/devops-task 8081:80
+curl http://localhost:8081/health
+```
+
+For Ingress locally, install the nginx ingress controller and map `devops-task.local` to the cluster IP.
+
+Zero-downtime update and rollback:
+
+```bash
+kubectl -n devops-task set image deployment/devops-task app=devops-task:local-v2
+kubectl -n devops-task rollout status deployment/devops-task
+kubectl -n devops-task rollout undo deployment/devops-task
+kubectl -n devops-task rollout status deployment/devops-task
+kubectl -n devops-task rollout history deployment/devops-task
+```
+
+Capture the status/history output in your evidence. Never commit a real Kubernetes Secret. Create it at deployment time (`kubectl create secret` or an external-secrets controller); `k8s/secret.yaml` contains only a replace-me placeholder.
+
+For EKS, use an AWS Load Balancer Ingress Controller or NGINX, External Secrets or AWS Secrets Manager, IAM Roles for Service Accounts, the metrics server for HPA, and managed node groups or Karpenter.
+
+## Terraform
+
+Create and configure the remote-state bucket, then update `terraform/backend.tf`. A clean plan/run example:
+
+```bash
+aws s3api create-bucket --bucket CHANGE_ME_DEVOPS_ASSESSMENT_TFSTATE --region eu-west-1 --create-bucket-configuration LocationConstraint=eu-west-1
+terraform -chdir=terraform init
+terraform -chdir=terraform plan -var='environment=staging' -var='container_image=ghcr.io/OWNER/REPO:1.0.0'
+terraform -chdir=terraform apply -var='environment=staging' -var='container_image=ghcr.io/OWNER/REPO:1.0.0'
+terraform -chdir=terraform destroy -var='environment=staging' -var='container_image=ghcr.io/OWNER/REPO:1.0.0'
+```
+
+The EC2 role permits only CloudWatch log writes and public/ECR image pulls. The instance requires IMDSv2. Restrict `allowed_ssh_cidr` in production.
+
+## Linux Health Script
+
+```bash
+chmod 0755 scripts/system_health.sh
+./scripts/system_health.sh --help
+./scripts/system_health.sh --disk 80 --cpu 90 --mem 85
+./scripts/system_health.sh --json --log /tmp/health_log.txt
+```
+
+Exit codes: `0` healthy, `1` warning, `2` critical/invalid arguments. The script rotates the log above 10 MiB. Install `systemd/system-health.service` and `.timer`, with the script at `/usr/local/bin/system_health.sh`, using `systemctl enable --now system-health.timer`.
+
+## CI/CD
+
+Pull requests run Ruff, pytest/coverage, Hadolint, ShellCheck, image build, and Trivy; CRITICAL vulnerabilities fail the job. Main builds amd64/arm64, pushes immutable SHA and semantic tags to GHCR, and deploys by AWS OIDC/SSM. Required GitHub variable: `AWS_DEPLOY_ROLE_ARN`, `AWS_REGION`, `EC2_INSTANCE_ID`. `GITHUB_TOKEN` supplies GHCR package permissions; no access key is needed.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Dev[Developer commit] --> PR[PR: lint, tests, coverage, Hadolint, ShellCheck, Trivy]
+  PR --> Main[Merge to main]
+  Main --> CI[GitHub Actions: buildx amd64/arm64]
+  CI --> GHCR[GHCR immutable tags]
+  GHCR --> OIDC[AWS OIDC role]
+  OIDC --> SSM[SSM Run Command]
+  SSM --> EC2[EC2 Docker app]
+
+  App[App /metrics + JSON logs] --> Prom[Prometheus]
+  Node[Node Exporter] --> Prom
+  CAdv[cAdvisor] --> Prom
+  Containers[Docker containers] --> Alloy[Grafana Alloy]
+  Alloy --> Loki[Loki]
+  Prom --> Grafana[Grafana]
+  Loki --> Grafana
+
+  subgraph Kubernetes
+    Deploy[Deployment 2 replicas] --> Svc[Service]
+    Svc --> Ing[Ingress]
+    HPA[CPU HPA] --> Deploy
+  end
+```
+
+## Design Decisions
+
+- Alpine is a practical small production image and is explicitly pinned; distroless would require a stronger build/runtime verification path.
+- EC2 is appropriate for this small single-host deployment. ECS reduces host operations, while EKS is more suitable for multi-service orchestration at higher cost.
+- Release tags are immutable commit SHAs and semver values; `latest` is never used for deployment.
+- JSON logs keep fields structured, while low-cardinality labels avoid Loki cost and cardinality issues.
+
+## Deployment and Rollback
+
+After merge, the immutable image is built, tested, and pushed. GitHub Actions assumes an AWS role over OIDC and uses SSM to deploy. Health is checked for a bounded window. Any failure restores the previously running image tag and returns failure. Kubernetes similarly uses zero-downtime RollingUpdate and `kubectl rollout undo`.
+
+## Security Considerations
+
+- No static AWS keys; OIDC and instance-profile credentials are used.
+- The image runs UID 10001, drops privileges, is read-only, and is vulnerability scanned.
+- Security groups expose only HTTP 8080 and production-restricted SSH.
+- Grafana credentials come from `GRAFANA_ADMIN_PASSWORD`; Kubernetes/EC2 secrets use Kubernetes Secrets, AWS Secrets Manager, or environment secrets rather than source control.
+- Internal monitoring services are on a private Compose network.
+
+## Rough Monthly AWS Cost
+
+A test/staging `t3.micro` in a default VPC is roughly `$8-10` compute, `$3-5` 20 GiB gp3 storage, CloudWatch Logs `$0.50-2` for modest retention, and `$1-5` data transfer. Allow `$15-25/month`; production redundancy or NAT/EKS would cost materially more.
+
+## What I Would Improve
+
+- Add an integration smoke test, automated Terraform policy checks, Kubernetes policy checks, artifact signing/SBOM, Alertmanager routing, and an E2E staging environment.
+- Replace placeholder image registry values with the final GHCR/ECR URL and add real deployment evidence.
+
+## AI Use Note
+
+AI tools were used for scaffolding and code review. Every generated CI, Terraform, Kubernetes, application, and automation part should be reviewed and tested against the target account/cluster before production use.
+
+## Alerting Rationale
+
+| Alert | Threshold | `for` duration | Reason |
+|---|---:|---:|---|
+| App instance down | `up == 0` | 1 minute | Allows one transient scrape failure while detecting an unavailable instance promptly. |
+| Application high error rate | `> 5%` 5xx responses | 5 minutes | A five-minute window avoids alert noise while exceeding 5% indicates a sustained user-impacting regression. |
+| Application p95 latency | `> 500 ms` | 10 minutes | 500 ms is a conservative local/SIM-sized SLO; 10 minutes prevents brief load spikes from paging. |
+| Host disk usage | `> 80%` | 15 minutes | Leaves 20% free for logs and container growth; the longer duration allows normal temporary usage. |
+| Host CPU usage | `> 90%` | 15 minutes | Sustained saturation can cause latency and scheduling loss before 15 minutes. |
+| Container memory near limit | `> 90%` | 5 minutes | A 90% working-set threshold provides an early OOM-kill warning. |
+
+These rules are provisioned in `observability/prometheus/rules/alerts.yml`.

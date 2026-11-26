@@ -1,0 +1,27 @@
+groups:
+  - name: app
+    rules:
+      - alert: AppInstanceDown
+        expr: up{job="app"} == 0
+        for: 1m
+        labels: { severity: critical }
+      - alert: AppHighErrorRate
+        expr: sum(rate(http_request_errors_total[5m])) / sum(rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: { severity: critical }
+      - alert: AppHighLatencyP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
+        for: 10m
+        labels: { severity: warning }
+  - name: host
+    rules:
+      - alert: HostDiskUsageHigh
+        expr: 100 * (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes) > 80
+        for: 15m
+        labels: { severity: warning }
+  - name: containers
+    rules:
+      - alert: ContainerMemoryNearLimit
+        expr: (container_memory_working_set_bytes / container_spec_memory_limit_bytes) > 0.90
+        for: 5m
+        labels: { severity: warning }

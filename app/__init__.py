@@ -1,0 +1,1 @@
+"""DevOps assessment application package."""
