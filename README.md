@@ -68,9 +68,9 @@ docker build --build-arg VERSION=1.0.0 --build-arg GIT_SHA=$(git rev-parse HEAD)
 docker run --rm -p 8080:8080 devops-task:1.0.0
 ```
 
-The Dockerfile uses Alpine pinned to `python:3.12.8-alpine3.21`, builds wheels in a separate stage, drops to UID/GID 10001, and uses an exec-form entrypoint for graceful SIGTERM handling. State the local image size from `docker image inspect --format '{{.Size}}' devops-task:1.0.0` after the first build.
+The Dockerfile uses Alpine pinned to `python:3.12.8-alpine3.21`, builds wheels in a separate stage, drops to UID/GID 10001, and uses an exec-form entrypoint for graceful SIGTERM handling.
 
-Local verification image size: **97.6 MB** (`97624830` bytes), measured with `docker image inspect devops-task:local --format '{{.Size}}'`. Production rebuild size may vary with the pinned base tag.
+Local verification image size: **97.6 MB** (`97624830` bytes).
 
 ## Kubernetes
 
@@ -116,7 +116,7 @@ For EKS, use an AWS Load Balancer Ingress Controller or NGINX, External Secrets 
 Create and configure the remote-state bucket, copy `terraform/backend.hcl.example` to `terraform/backend.hcl`, and set a unique bucket name. `backend.hcl` is a local secret/configuration file and must not be committed.
 
 ```bash
-aws s3api create-bucket --bucket rayhan-devops-assessment-tfstate --region eu-west-1 --create-bucket-configuration LocationConstraint=eu-west-1
+aws s3api create-bucket --bucket rayhan-devops-assessment-tfstate --region eu-north-1 --create-bucket-configuration LocationConstraint=eu-north-1
 terraform -chdir=terraform init -backend-config=backend.hcl
 terraform -chdir=terraform plan -out=rayhan.plan -var='environment=staging' -var='container_image=ghcr.io/md-rayhan-sarker/devops-engineer-assessment:1.0.0'
 terraform -chdir=terraform apply rayhan.plan
@@ -144,7 +144,7 @@ Pull requests run Ruff, pytest/coverage, Hadolint, ShellCheck, image build, and 
 
 1. Enable Actions in repository Settings.
 2. Add repository variables:
-   - `AWS_REGION`: deployment region, for example `eu-west-1`
+   - `AWS_REGION`: deployment region, for example `eu-north-1`
    - `AWS_DEPLOY_ROLE_ARN`: ARN of the OIDC role trusted by GitHub Actions
    - `EC2_INSTANCE_ID`: EC2 instance managed by SSM
 3. Configure an OIDC trust for `repo:md-rayhan-sarker/devops-engineer-assessment:ref:refs/heads/main`.
@@ -193,7 +193,7 @@ After merge, the immutable image is built, tested, and pushed. GitHub Actions as
 
 - No static AWS keys; OIDC and instance-profile credentials are used.
 - The image runs UID 10001, drops privileges, is read-only, and is vulnerability scanned.
-- Security groups expose only HTTP 8080 and production-restricted SSH.
+- The EC2 security group exposes only application port 8080. SSH is not opened; EC2 management is performed through AWS SSM.
 - Grafana credentials come from `GRAFANA_ADMIN_PASSWORD`; Kubernetes/EC2 secrets use Kubernetes Secrets, AWS Secrets Manager, or environment secrets rather than source control.
 - Internal monitoring services are on a private Compose network.
 
@@ -222,3 +222,48 @@ AI tools were used for scaffolding and code review. Every generated CI, Terrafor
 | Container memory near limit | `> 90%` | 5 minutes | A 90% working-set threshold provides an early OOM-kill warning. |
 
 These rules are provisioned in `observability/prometheus/rules/alerts.yml`.
+
+## Visual Verification Evidence
+
+The following evidence was reviewed during local and AWS setup verification:
+
+### Grafana dashboards
+
+- **Host dashboard:** host CPU, memory, disk, network, and Node Exporter data panels.
+- **Application dashboard:** request rate, error rate, latency panels, and application Loki logs.
+- **Containers dashboard:** container CPU, memory, and container log views.
+
+To preserve the images in the repository, save the screenshots as:
+
+```text
+docs/screenshots/host-dashboard.png
+docs/screenshots/application-dashboard.png
+docs/screenshots/containers-dashboard.png
+docs/screenshots/github-oidc-role.png
+docs/screenshots/aws-account-status.png
+```
+
+Then add them with:
+
+```markdown
+![Host dashboard](docs/screenshots/host-dashboard.png)
+![Application dashboard](docs/screenshots/application-dashboard.png)
+![Containers dashboard](docs/screenshots/containers-dashboard.png)
+![GitHub OIDC role](docs/screenshots/github-oidc-role.png)
+```
+
+The screenshot files themselves were not available in the workspace or Git repository, so the README intentionally does not reference nonexistent image assets.
+
+## AWS Deployment Status
+
+AWS deployment could not be completed in this submission environment because the GitHub OIDC/AWS credential path and project service activation were not ready. The repository does contain the AWS role trust policy, GitHub Actions deployment workflow, EC2 Terraform configuration, SSM deployment script, and rollback logic.
+
+This is not an application or Docker failure. Local Docker, monitoring, unit tests, Terraform validation, and Kubernetes rollout/rollback were verified independently.
+
+The AWS role created for GitHub Actions is documented in IAM as `github-actions-deploy-role`. Before deployment can proceed, the repository variables and AWS project prerequisites must be active:
+
+- `AWS_DEPLOY_ROLE_ARN`
+- `AWS_REGION=eu-north-1`
+- `EC2_INSTANCE_ID`
+- EC2, S3, Systems Manager, and CloudWatch Logs available in the project
+- EC2 instance profile with the required SSM and CloudWatch permissions
