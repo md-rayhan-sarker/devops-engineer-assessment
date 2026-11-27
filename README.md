@@ -225,34 +225,35 @@ These rules are provisioned in `observability/prometheus/rules/alerts.yml`.
 
 ## Visual Verification Evidence
 
-The following evidence was reviewed during local and AWS setup verification:
+Please check the screenshots in this section for visual evidence of the Grafana dashboards and AWS setup work.
 
-### Grafana dashboards
+### Grafana and AWS screenshots
 
-- **Host dashboard:** host CPU, memory, disk, network, and Node Exporter data panels.
-- **Application dashboard:** request rate, error rate, latency panels, and application Loki logs.
-- **Containers dashboard:** container CPU, memory, and container log views.
+#### Screenshot 1
+![Verification screenshot 1](<Screenshot/Screenshot 2026-11-28 011810.png>)
 
-To preserve the images in the repository, save the screenshots as:
+#### Screenshot 2
+![Verification screenshot 2](<Screenshot/Screenshot 2026-11-28 022144.png>)
 
-```text
-docs/screenshots/host-dashboard.png
-docs/screenshots/application-dashboard.png
-docs/screenshots/containers-dashboard.png
-docs/screenshots/github-oidc-role.png
-docs/screenshots/aws-account-status.png
-```
+#### Screenshot 3
+![Verification screenshot 3](<Screenshot/Screenshot 2026-11-28 023534.png>)
 
-Then add them with:
+#### Screenshot 4
+![Verification screenshot 4](<Screenshot/Screenshot 2026-11-28 023743.png>)
 
-```markdown
-![Host dashboard](docs/screenshots/host-dashboard.png)
-![Application dashboard](docs/screenshots/application-dashboard.png)
-![Containers dashboard](docs/screenshots/containers-dashboard.png)
-![GitHub OIDC role](docs/screenshots/github-oidc-role.png)
-```
+#### Screenshot 5
+![Verification screenshot 5](<Screenshot/Screenshot 2026-11-28 023811.png>)
 
-The screenshot files themselves were not available in the workspace or Git repository, so the README intentionally does not reference nonexistent image assets.
+#### Screenshot 6
+![Verification screenshot 6](<Screenshot/Screenshot 2026-11-28 023837.png>)
+
+#### Screenshot 7
+![Verification screenshot 7](<Screenshot/Screenshot 2026-11-28 024959.png>)
+
+#### Screenshot 8
+![Verification screenshot 8](<Screenshot/Screenshot 2026-11-28 025419.png>)
+
+All source screenshots are stored in the [`Screenshot`](Screenshot/) folder.
 
 ## AWS Deployment Status
 
